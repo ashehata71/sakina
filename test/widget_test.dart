@@ -1,30 +1,18 @@
-// This is a basic Flutter widget test.
-//
-// To perform an interaction with a widget in your test, use the WidgetTester
-// utility in the flutter_test package. For example, you can send tap and scroll
-// gestures. You can also use WidgetTester to find child widgets in the widget
-// tree, read text, and verify that the values of widget properties are correct.
-
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:sakina/main.dart';
+import 'package:sakina/app.dart';
+import 'package:sakina/state/app_state.dart';
 
 void main() {
-  testWidgets('Counter increments smoke test', (WidgetTester tester) async {
-    // Build our app and trigger a frame.
-    await tester.pumpWidget(const MyApp());
+  testWidgets('onboarding leads to home', (tester) async {
+    final state = AppState(clock: () => DateTime(2026, 12, 18, 10, 6));
+    await tester.pumpWidget(SakinaApp(state: state));
+    await tester.pump(const Duration(seconds: 2));
+    expect(find.text('ابدأ'), findsOneWidget);
 
-    // Verify that our counter starts at 0.
-    expect(find.text('0'), findsOneWidget);
-    expect(find.text('1'), findsNothing);
-
-    // Tap the '+' icon and trigger a frame.
-    await tester.tap(find.byIcon(Icons.add));
-    await tester.pump();
-
-    // Verify that our counter has incremented.
-    expect(find.text('0'), findsNothing);
-    expect(find.text('1'), findsOneWidget);
+    state.finishOnboarding();
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('ورد اليوم'), findsOneWidget);
+    expect(find.text('أذكار الصباح'), findsOneWidget);
   });
 }

@@ -1,3 +1,5 @@
+import 'dart:ui' show Color;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_timezone/flutter_timezone.dart';
@@ -105,7 +107,7 @@ class ReminderScheduler {
     }
     await _plugin.initialize(
       settings: const InitializationSettings(
-        android: AndroidInitializationSettings('@mipmap/ic_launcher'),
+        android: AndroidInitializationSettings('@drawable/ic_notification'),
         // Permission is asked from onboarding / the reminder toggle, not at launch.
         iOS: DarwinInitializationSettings(
           requestAlertPermission: false,
@@ -172,6 +174,8 @@ class ReminderScheduler {
         playSound: sound,
         enableVibration: vibration,
         category: AndroidNotificationCategory.reminder,
+        // Tints the white small icon; matches @color/notification_accent natively.
+        color: const Color(0xFF0B5D56),
       ),
       iOS: DarwinNotificationDetails(presentSound: sound),
     );

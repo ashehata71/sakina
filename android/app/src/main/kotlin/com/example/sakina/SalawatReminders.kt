@@ -183,7 +183,8 @@ object SalawatReminders {
         }
         val launch = context.packageManager.getLaunchIntentForPackage(context.packageName)
         builder
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setColor(context.getColor(R.color.notification_accent))
             .setContentTitle(p.getString("title", null))
             .setContentText(p.getString("body", null))
             .setCategory(Notification.CATEGORY_REMINDER)

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../l10n/strings.dart';
@@ -97,14 +99,39 @@ class HomeScreen extends StatelessWidget {
   }
 }
 
-class _NextReminderHero extends StatelessWidget {
+/// Rebuilds itself on every minute change so the time and countdown stay
+/// live; settings changes reach it through [AppScope].
+class _NextReminderHero extends StatefulWidget {
   const _NextReminderHero();
+
+  @override
+  State<_NextReminderHero> createState() => _NextReminderHeroState();
+}
+
+class _NextReminderHeroState extends State<_NextReminderHero> {
+  Timer? _tick;
+
+  @override
+  void dispose() {
+    _tick?.cancel();
+    super.dispose();
+  }
+
+  /// Wakes up just after the next minute boundary, by the app's clock.
+  void _scheduleTick(DateTime now) {
+    _tick?.cancel();
+    final wait = Duration(seconds: 60 - now.second, milliseconds: -now.millisecond);
+    _tick = Timer(wait, () {
+      if (mounted) setState(() {});
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
     final s = S.of(context);
     final app = AppScope.of(context);
+    _scheduleTick(app.now);
     final next = app.nextReminder;
     final span = (app.activeEnd - app.activeStart).clamp(1, 24 * 60);
     final frac = ((app.minutesNow - app.activeStart) / span).clamp(0.0, 1.0);

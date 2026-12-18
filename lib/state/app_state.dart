@@ -1,6 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/widgets.dart';
 
 import '../features/adhkar/adhkar_data.dart';
+import '../l10n/strings.dart';
+import '../services/reminder_scheduler.dart';
+import 'settings_store.dart';
 
 enum ThemePref { light, dark, auto }
 
@@ -29,13 +34,17 @@ class TasbeehSession {
   bool get complete => count >= target;
 }
 
-/// All app state. In-memory for now; every field is a plain value so it can
-/// be persisted later without touching the UI.
+/// All app state. Settings are saved on the device through [store] and
+/// salawat reminders are scheduled through [scheduler]; both are optional so
+/// tests can run purely in memory.
 class AppState extends ChangeNotifier {
-  AppState({DateTime Function()? clock}) : _clock = clock ?? DateTime.now;
+  AppState({DateTime Function()? clock, this.store, this.scheduler}) : _clock = clock ?? DateTime.now;
 
   final DateTime Function() _clock;
   DateTime get now => _clock();
+
+  final SettingsStore? store;
+  final ReminderScheduler? scheduler;
 
   // Approximate prayer times (minutes from midnight). Sample data until a
   // prayer-time source is wired in.
@@ -47,14 +56,104 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  // ---- persistence -------------------------------------------------------------
+
+  Timer? _flushTimer;
+  bool _remindersDirty = false;
+  Future<void> _syncing = Future.value();
+
+  /// Like [_set], for values that are saved. [reminders] also reschedules the
+  /// salawat notifications. Both are debounced so dragging a slider doesn't
+  /// write or reschedule on every frame.
+  void _setting(VoidCallback f, {bool reminders = false}) {
+    _set(f);
+    if (store == null && scheduler == null) return;
+    _remindersDirty |= reminders;
+    _flushTimer?.cancel();
+    _flushTimer = Timer(const Duration(milliseconds: 400), flush);
+  }
+
+  /// Writes pending changes now (also called when the app goes to the background).
+  Future<void> flush() async {
+    _flushTimer?.cancel();
+    _flushTimer = null;
+    await store?.write(_settings);
+    if (_remindersDirty) {
+      _remindersDirty = false;
+      await syncReminders();
+    }
+  }
+
+  Map<String, Object> get _settings => {
+        'onboarded': onboarded,
+        'languageCode': languageCode,
+        'themePref': themePref.name,
+        'notificationsGranted': notificationsGranted,
+        'overlayGranted': overlayGranted,
+        'overlayAsked': overlayAsked,
+        'hapticsOn': hapticsOn,
+        'reminderSoundsOn': reminderSoundsOn,
+        'reminderVolume': reminderVolume,
+        'textStep': textStep,
+        'showTranslation': showTranslation,
+        'salawatConfigured': salawatConfigured,
+        'salawatEnabled': salawatEnabled,
+        'intervalMinutes': intervalMinutes,
+        'activeStart': activeStart,
+        'activeEnd': activeEnd,
+        'days': [for (final d in days) '$d'],
+        'salawatSoundOn': salawatSoundOn,
+        'salawatVibrationOn': salawatVibrationOn,
+        'overlayStyle': overlayStyle.name,
+        'remindAtAsr': remindAtAsr,
+        'tasbeehTarget': tasbeehTarget,
+        'customTarget': ?customTarget,
+        'tasbeehSoundOn': tasbeehSoundOn,
+        'strongHapticAtTarget': strongHapticAtTarget,
+      };
+
+  /// Applies saved settings over the defaults.
+  void load() {
+    final s = store;
+    if (s == null) return;
+    onboarded = s.getBool('onboarded') ?? onboarded;
+    languageCode = s.getString('languageCode') ?? languageCode;
+    themePref = ThemePref.values.asNameMap()[s.getString('themePref')] ?? themePref;
+    notificationsGranted = s.getBool('notificationsGranted') ?? notificationsGranted;
+    overlayGranted = s.getBool('overlayGranted') ?? overlayGranted;
+    overlayAsked = s.getBool('overlayAsked') ?? overlayAsked;
+    hapticsOn = s.getBool('hapticsOn') ?? hapticsOn;
+    reminderSoundsOn = s.getBool('reminderSoundsOn') ?? reminderSoundsOn;
+    reminderVolume = s.getDouble('reminderVolume') ?? reminderVolume;
+    textStep = s.getInt('textStep') ?? textStep;
+    showTranslation = s.getBool('showTranslation') ?? showTranslation;
+    salawatConfigured = s.getBool('salawatConfigured') ?? salawatConfigured;
+    salawatEnabled = s.getBool('salawatEnabled') ?? salawatEnabled;
+    intervalMinutes = s.getInt('intervalMinutes') ?? intervalMinutes;
+    activeStart = s.getInt('activeStart') ?? activeStart;
+    activeEnd = s.getInt('activeEnd') ?? activeEnd;
+    final savedDays = s.getStringList('days');
+    if (savedDays != null) days = {for (final d in savedDays) ?int.tryParse(d)};
+    salawatSoundOn = s.getBool('salawatSoundOn') ?? salawatSoundOn;
+    salawatVibrationOn = s.getBool('salawatVibrationOn') ?? salawatVibrationOn;
+    overlayStyle = OverlayStyle.values.asNameMap()[s.getString('overlayStyle')] ?? overlayStyle;
+    remindAtAsr = s.getBool('remindAtAsr') ?? remindAtAsr;
+    tasbeehTarget = s.getInt('tasbeehTarget') ?? tasbeehTarget;
+    customTarget = s.getInt('customTarget');
+    tasbeehSoundOn = s.getBool('tasbeehSoundOn') ?? tasbeehSoundOn;
+    strongHapticAtTarget = s.getBool('strongHapticAtTarget') ?? strongHapticAtTarget;
+    notifyListeners();
+  }
+
   // ---- general -----------------------------------------------------------------
 
   String languageCode = 'ar';
   bool get isArabic => languageCode == 'ar';
-  void setLanguage(String code) => _set(() => languageCode = code);
+  // Reminder text follows the app language.
+  void setLanguage(String code) => _setting(() => languageCode = code, reminders: true);
 
   ThemePref themePref = ThemePref.auto;
-  void setThemePref(ThemePref p) => _set(() => themePref = p);
+  void setThemePref(ThemePref p) => _setting(() => themePref = p);
 
   int get minutesNow => now.hour * 60 + now.minute;
   bool get isEveningNow => minutesNow >= asrMinutes || minutesNow < fajrMinutes;
@@ -65,33 +164,40 @@ class AppState extends ChangeNotifier {
       };
 
   bool onboarded = false;
-  void finishOnboarding() => _set(() => onboarded = true);
+  void finishOnboarding() => _setting(() => onboarded = true);
 
   bool notificationsGranted = false;
   bool overlayGranted = false;
   bool overlayAsked = false;
-  void grantNotifications() => _set(() => notificationsGranted = true);
+
+  /// Shows the system notification prompt and reschedules with the answer.
+  /// Without a scheduler (tests) permission is treated as granted.
+  Future<bool> requestNotifications() async {
+    final granted = await scheduler?.requestPermission() ?? true;
+    _setting(() => notificationsGranted = granted, reminders: true);
+    return granted;
+  }
 
   /// Simulated system round trip. A real build opens the Android settings page
   /// and reads the result back.
-  void requestOverlay({required bool granted}) => _set(() {
+  void requestOverlay({required bool granted}) => _setting(() {
         overlayAsked = true;
         overlayGranted = granted;
       });
 
   bool hapticsOn = true;
-  void setHaptics(bool v) => _set(() => hapticsOn = v);
+  void setHaptics(bool v) => _setting(() => hapticsOn = v);
 
   bool reminderSoundsOn = true;
   double reminderVolume = .6;
-  void setReminderSounds(bool v) => _set(() => reminderSoundsOn = v);
-  void setReminderVolume(double v) => _set(() => reminderVolume = v);
+  void setReminderSounds(bool v) => _setting(() => reminderSoundsOn = v);
+  void setReminderVolume(double v) => _setting(() => reminderVolume = v);
 
   int textStep = 2;
-  void setTextStep(int v) => _set(() => textStep = v);
+  void setTextStep(int v) => _setting(() => textStep = v);
 
   bool showTranslation = true;
-  void setShowTranslation(bool v) => _set(() => showTranslation = v);
+  void setShowTranslation(bool v) => _setting(() => showTranslation = v);
 
   // ---- salawat reminders ------------------------------------------------------------
 
@@ -108,35 +214,85 @@ class AppState extends ChangeNotifier {
   OverlayStyle overlayStyle = OverlayStyle.bubble;
   int salawatToday = 0;
 
-  void setSalawatEnabled(bool v) => _set(() {
-        salawatEnabled = v;
-        salawatConfigured = true;
-      });
-  void setInterval(int minutes) => _set(() => intervalMinutes = minutes.clamp(5, 6 * 60));
-  void setActiveHours(int start, int end) => _set(() {
+  /// Turning reminders on asks for notification permission first if needed,
+  /// and turns them back off if it is refused.
+  Future<void> setSalawatEnabled(bool v) async {
+    _setting(() {
+      salawatEnabled = v;
+      salawatConfigured = true;
+    }, reminders: true);
+    if (v && !notificationsGranted && !await requestNotifications()) {
+      _setting(() => salawatEnabled = false, reminders: true);
+    }
+  }
+
+  void setInterval(int minutes) => _setting(() => intervalMinutes = minutes.clamp(5, 6 * 60), reminders: true);
+  void setActiveHours(int start, int end) => _setting(() {
         activeStart = start;
         activeEnd = end;
-      });
-  void toggleDay(int i) => _set(() => days.contains(i) ? days.remove(i) : days.add(i));
-  void setSalawatSound(bool v) => _set(() => salawatSoundOn = v);
-  void setSalawatVibration(bool v) => _set(() => salawatVibrationOn = v);
-  void setOverlayStyle(OverlayStyle s) => _set(() => overlayStyle = s);
+      }, reminders: true);
+  void toggleDay(int i) => _setting(() => days.contains(i) ? days.remove(i) : days.add(i), reminders: true);
+  void setSalawatSound(bool v) => _setting(() => salawatSoundOn = v, reminders: true);
+  void setSalawatVibration(bool v) => _setting(() => salawatVibrationOn = v, reminders: true);
+  void setOverlayStyle(OverlayStyle s) => _setting(() => overlayStyle = s);
   void countSalawat() => _set(() => salawatToday++);
 
-  int get remindersPerDay => ((activeEnd - activeStart) ~/ intervalMinutes).clamp(0, 999);
+  int get remindersPerDay => reminderTimes(interval: intervalMinutes, start: activeStart, end: activeEnd).length;
+
+  List<ReminderSlot> get _slots =>
+      reminderSlots(interval: intervalMinutes, start: activeStart, end: activeEnd, days: days);
+
+  /// When the next reminder fires, or null when off or no slot is selected.
+  DateTime? get nextReminderAt {
+    if (!salawatEnabled) return null;
+    final next = upcomingReminders(_slots, now, 1);
+    return next.isEmpty ? null : next.first;
+  }
 
   /// Next reminder slot as minutes from midnight, or null when off.
   int? get nextReminder {
-    if (!salawatEnabled || activeEnd <= activeStart) return null;
-    final m = minutesNow;
-    if (m < activeStart) return activeStart;
-    final next = activeStart + ((m - activeStart) ~/ intervalMinutes + 1) * intervalMinutes;
-    return next <= activeEnd ? next : activeStart; // tomorrow morning
+    final at = nextReminderAt;
+    return at == null ? null : at.hour * 60 + at.minute;
+  }
+
+  /// Minutes until the next reminder, which may be days away.
+  int? get minutesToNextReminder {
+    final at = nextReminderAt;
+    if (at == null) return null;
+    final n = now;
+    return at.difference(DateTime(n.year, n.month, n.day, n.hour, n.minute)).inMinutes;
   }
 
   int minutesUntil(int target) {
     final d = target - minutesNow;
     return d > 0 ? d : d + 24 * 60;
+  }
+
+  /// Re-reads the system permission and replaces the scheduled reminders.
+  /// Runs on launch and resume too, which refills the rolling window and
+  /// notices permission turned off in system settings.
+  Future<void> syncReminders() => _syncing = _syncing.then((_) async {
+        final sch = scheduler;
+        if (sch == null) return;
+        final granted = await sch.hasPermission();
+        if (granted != notificationsGranted) _setting(() => notificationsGranted = granted);
+        final s = S(isArabic);
+        await sch.reschedule(
+          enabled: salawatEnabled && granted,
+          interval: intervalMinutes,
+          start: activeStart,
+          end: activeEnd,
+          days: days,
+          sound: salawatSoundOn,
+          vibration: salawatVibrationOn,
+          copy: ReminderCopy(title: s.prayOnProphet, body: s.salawatText, channelName: s.salawatReminder),
+        );
+      }).catchError((Object e) => debugPrint('Reminder sync failed: $e'));
+
+  @override
+  void dispose() {
+    _flushTimer?.cancel();
+    super.dispose();
   }
 
   // ---- adhkar ---------------------------------------------------------------------------
@@ -146,7 +302,7 @@ class AppState extends ChangeNotifier {
     AdhkarSession.evening: List.filled(eveningAdhkar.length, 0),
   };
   bool remindAtAsr = true;
-  void setRemindAtAsr(bool v) => _set(() => remindAtAsr = v);
+  void setRemindAtAsr(bool v) => _setting(() => remindAtAsr = v);
 
   List<Dhikr> adhkarFor(AdhkarSession s) => s == AdhkarSession.morning ? morningAdhkar : eveningAdhkar;
   int adhkarCount(AdhkarSession s, int i) => _adhkarCounts[s]![i];
@@ -193,7 +349,7 @@ class AppState extends ChangeNotifier {
         tasbeehCount = 0;
       });
 
-  void setTasbeehTarget(int t, {bool custom = false}) => _set(() {
+  void setTasbeehTarget(int t, {bool custom = false}) => _setting(() {
         tasbeehTarget = t;
         if (custom) customTarget = t;
       });
@@ -216,8 +372,8 @@ class AppState extends ChangeNotifier {
         tasbeehCount = 0;
       });
 
-  void setTasbeehSound(bool v) => _set(() => tasbeehSoundOn = v);
-  void setStrongHaptic(bool v) => _set(() => strongHapticAtTarget = v);
+  void setTasbeehSound(bool v) => _setting(() => tasbeehSoundOn = v);
+  void setStrongHaptic(bool v) => _setting(() => strongHapticAtTarget = v);
   void clearHistory() => _set(sessions.clear);
 
   void _closeSession() {

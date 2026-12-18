@@ -8,15 +8,45 @@ import 'state/app_state.dart';
 import 'theme/colors.dart';
 import 'theme/theme.dart';
 
-class SakinaApp extends StatelessWidget {
+class SakinaApp extends StatefulWidget {
   const SakinaApp({super.key, required this.state});
 
   final AppState state;
 
   @override
+  State<SakinaApp> createState() => _SakinaAppState();
+}
+
+class _SakinaAppState extends State<SakinaApp> with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState lifecycle) {
+    switch (lifecycle) {
+      // Picks up permission changes made in system settings and tops up the
+      // reminder window.
+      case AppLifecycleState.resumed:
+        widget.state.syncReminders();
+      case AppLifecycleState.paused:
+        widget.state.flush();
+      default:
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     return AppScope(
-      state: state,
+      state: widget.state,
       child: Builder(builder: (context) {
         final s = AppScope.of(context);
         final dark = s.useDark;

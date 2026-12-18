@@ -4,6 +4,8 @@
     <uses-permission android:name="android.permission.VIBRATE"/>
     <!-- Salawat reminder floating over other apps; asked from onboarding / salawat settings. -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>
+    <!-- City-level location for prayer times; asked from onboarding / settings. -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
     <application
         android:label="sakina"
         android:name="${applicationName}"

@@ -168,6 +168,22 @@ class SettingsScreen extends StatelessWidget {
                 SectionCard(
                   padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
                   child: SettingRow(
+                    icon: SIcon.pin,
+                    title: s.prayerTimes,
+                    subtitle: app.hasPrayerLocation ? s.fajrAndAsr(app.fajrMinutes, app.asrMinutes) : s.approximateTimes,
+                    trailing: SakinaButton(
+                      label: app.hasPrayerLocation ? s.updateLocation : s.useMyLocation,
+                      kind: ButtonKind.tonal,
+                      height: 36,
+                      fontSize: 14,
+                      onPressed: app.requestLocation,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                SectionCard(
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
+                  child: SettingRow(
                     icon: SIcon.info,
                     title: s.about,
                     trailing: Row(

@@ -1,9 +1,11 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/widgets.dart';
 
 import '../features/adhkar/adhkar_data.dart';
 import '../l10n/strings.dart';
+import '../services/prayer_times.dart';
 import '../services/reminder_scheduler.dart';
 import '../services/system_overlay.dart';
 import 'settings_store.dart';
@@ -33,24 +35,91 @@ class TasbeehSession {
   final int target;
   final DateTime at;
   bool get complete => count >= target;
+
+  Map<String, Object> toJson() => {'dhikr': dhikr, 'count': count, 'target': target, 'at': at.millisecondsSinceEpoch};
+
+  static TasbeehSession? tryParse(String json) {
+    try {
+      final m = jsonDecode(json) as Map<String, dynamic>;
+      return TasbeehSession(
+        dhikr: m['dhikr'] as String,
+        count: m['count'] as int,
+        target: m['target'] as int,
+        at: DateTime.fromMillisecondsSinceEpoch(m['at'] as int),
+      );
+    } catch (_) {
+      return null;
+    }
+  }
 }
 
-/// All app state. Settings are saved on the device through [store] and
-/// salawat reminders are scheduled through [scheduler]; both are optional so
-/// tests can run purely in memory.
+/// All app state. Settings and progress are saved on the device through
+/// [store], salawat reminders are scheduled through [scheduler] and prayer
+/// times follow [location]; all are optional so tests can run purely in memory.
 class AppState extends ChangeNotifier {
-  AppState({DateTime Function()? clock, this.store, this.scheduler}) : _clock = clock ?? DateTime.now;
+  AppState({DateTime Function()? clock, this.store, this.scheduler, this.location}) : _clock = clock ?? DateTime.now;
 
   final DateTime Function() _clock;
   DateTime get now => _clock();
 
   final SettingsStore? store;
   final ReminderScheduler? scheduler;
+  final LocationService? location;
 
-  // Approximate prayer times (minutes from midnight). Sample data until a
-  // prayer-time source is wired in.
-  int asrMinutes = 16 * 60 + 15;
-  int fajrMinutes = 5 * 60;
+  // ---- prayer times ----------------------------------------------------------------
+
+  /// Where prayer times are calculated for; null until location is allowed.
+  double? latitude;
+  double? longitude;
+  bool locationGranted = false;
+  bool get hasPrayerLocation => latitude != null && longitude != null;
+
+  ({int fajr, int asr})? _prayers;
+  (String, double, double)? _prayersFor;
+
+  /// Today's Fajr and Asr (minutes from midnight) where the user is, or
+  /// typical times when the location is unknown.
+  ({int fajr, int asr}) get _todayPrayers {
+    final lat = latitude, lng = longitude;
+    if (lat == null || lng == null) return (fajr: 5 * 60, asr: 16 * 60 + 15);
+    final key = (_dayKey(now), lat, lng);
+    if (key != _prayersFor) {
+      _prayers = prayerMinutes(lat, lng, now);
+      _prayersFor = key;
+    }
+    return _prayers!;
+  }
+
+  int get fajrMinutes => _todayPrayers.fajr;
+  int get asrMinutes => _todayPrayers.asr;
+
+  /// Asks for location (from onboarding or settings) and fetches it if allowed.
+  /// Without a location service (tests) permission is treated as granted.
+  Future<bool> requestLocation() async {
+    final granted = await location?.requestPermission() ?? true;
+    _setting(() => locationGranted = granted);
+    if (granted) await refreshLocation();
+    return granted;
+  }
+
+  /// Updates the saved position, so prayer times follow the user when they
+  /// travel. Runs on launch and resume; never prompts.
+  Future<void> refreshLocation() async {
+    final loc = location;
+    if (loc == null) return;
+    final granted = await loc.hasPermission();
+    if (granted != locationGranted) _setting(() => locationGranted = granted);
+    if (!granted) return;
+    final pos = await loc.current();
+    if (pos == null) return;
+    final (lat, lng) = pos;
+    // About a kilometre; smaller moves don't change prayer times.
+    if (latitude != null && (lat - latitude!).abs() < .01 && (lng - longitude!).abs() < .01) return;
+    _setting(() {
+      latitude = lat;
+      longitude = lng;
+    });
+  }
 
   void _set(VoidCallback f) {
     f();
@@ -86,6 +155,9 @@ class AppState extends ChangeNotifier {
   }
 
   Map<String, Object> get _settings => {
+        'latitude': ?latitude,
+        'longitude': ?longitude,
+        'locationGranted': locationGranted,
         'onboarded': onboarded,
         'languageCode': languageCode,
         'themePref': themePref.name,
@@ -111,12 +183,25 @@ class AppState extends ChangeNotifier {
         'customTarget': ?customTarget,
         'tasbeehSoundOn': tasbeehSoundOn,
         'strongHapticAtTarget': strongHapticAtTarget,
+        // Progress.
+        'adhkarDay': ?_adhkarDay,
+        for (final MapEntry(:key, :value) in _adhkarCounts.entries) 'adhkar.${key.name}': [for (final c in value) '$c'],
+        'tasbeehDhikr': tasbeehDhikr,
+        'tasbeehCount': tasbeehCount,
+        'tasbeehDay': ?_tasbeehDay,
+        'tasbeehTodayTotal': tasbeehTodayTotal,
+        'tasbeehWeek': ?_tasbeehWeek,
+        'weekCounts': [for (final c in weekCounts) '$c'],
+        'tasbeehSessions': [for (final x in sessions) jsonEncode(x.toJson())],
       };
 
   /// Applies saved settings over the defaults.
   void load() {
     final s = store;
     if (s == null) return;
+    latitude = s.getDouble('latitude');
+    longitude = s.getDouble('longitude');
+    locationGranted = s.getBool('locationGranted') ?? locationGranted;
     onboarded = s.getBool('onboarded') ?? onboarded;
     languageCode = s.getString('languageCode') ?? languageCode;
     themePref = ThemePref.values.asNameMap()[s.getString('themePref')] ?? themePref;
@@ -143,7 +228,79 @@ class AppState extends ChangeNotifier {
     customTarget = s.getInt('customTarget');
     tasbeehSoundOn = s.getBool('tasbeehSoundOn') ?? tasbeehSoundOn;
     strongHapticAtTarget = s.getBool('strongHapticAtTarget') ?? strongHapticAtTarget;
+
+    _adhkarDay = s.getString('adhkarDay');
+    for (final MapEntry(key: session, value: counts) in _adhkarCounts.entries) {
+      final saved = s.getStringList('adhkar.${session.name}');
+      // Ignored if the adhkar list changed length since it was saved.
+      if (saved != null && saved.length == counts.length) {
+        for (final (i, v) in saved.indexed) {
+          counts[i] = int.tryParse(v) ?? 0;
+        }
+      }
+    }
+    tasbeehDhikr = (s.getInt('tasbeehDhikr') ?? tasbeehDhikr).clamp(0, tasbeehAdhkar.length - 1);
+    tasbeehCount = s.getInt('tasbeehCount') ?? tasbeehCount;
+    _tasbeehDay = s.getString('tasbeehDay');
+    tasbeehTodayTotal = s.getInt('tasbeehTodayTotal') ?? tasbeehTodayTotal;
+    _tasbeehWeek = s.getString('tasbeehWeek');
+    final week = s.getStringList('weekCounts');
+    if (week != null && week.length == 7) {
+      for (final (i, v) in week.indexed) {
+        weekCounts[i] = int.tryParse(v) ?? 0;
+      }
+    }
+    sessions
+      ..clear()
+      ..addAll([
+        for (final x in s.getStringList('tasbeehSessions') ?? const <String>[]) ?TasbeehSession.tryParse(x),
+      ]);
+    _rollOver();
     notifyListeners();
+  }
+
+  // ---- days ------------------------------------------------------------------------
+
+  static String _dayKey(DateTime d) => '${d.year}-${d.month}-${d.day}';
+
+  // Which day/week the saved counters belong to.
+  String? _adhkarDay;
+  String? _tasbeehDay;
+  String? _tasbeehWeek;
+
+  /// Clears counters that belong to a past day or week. Adhkar run from Fajr
+  /// to Fajr, so evening adhkar read after midnight still count for the
+  /// evening they belong to. Returns whether anything changed.
+  bool _rollOver() {
+    final n = now;
+    var changed = false;
+    final adhkarDay = _dayKey(minutesNow < fajrMinutes ? n.subtract(const Duration(days: 1)) : n);
+    if (adhkarDay != _adhkarDay) {
+      for (final counts in _adhkarCounts.values) {
+        counts.fillRange(0, counts.length, 0);
+      }
+      _adhkarDay = adhkarDay;
+      changed = true;
+    }
+    final today = _dayKey(n);
+    if (today != _tasbeehDay) {
+      tasbeehTodayTotal = 0;
+      _tasbeehDay = today;
+      changed = true;
+    }
+    final week = _dayKey(DateTime(n.year, n.month, n.day - todayWeekIndex));
+    if (week != _tasbeehWeek) {
+      weekCounts.fillRange(0, 7, 0);
+      _tasbeehWeek = week;
+      changed = true;
+    }
+    return changed;
+  }
+
+  /// Starts a new day's counters if the date (or Fajr) has passed while the
+  /// app was open.
+  void checkNewDay() {
+    if (_rollOver()) _setting(() {});
   }
 
   // ---- general -----------------------------------------------------------------
@@ -320,7 +477,10 @@ class AppState extends ChangeNotifier {
 
   List<Dhikr> adhkarFor(AdhkarSession s) => s == AdhkarSession.morning ? morningAdhkar : eveningAdhkar;
   int adhkarCount(AdhkarSession s, int i) => _adhkarCounts[s]![i];
-  void setAdhkarCount(AdhkarSession s, int i, int v) => _set(() => _adhkarCounts[s]![i] = v);
+  void setAdhkarCount(AdhkarSession s, int i, int v) => _setting(() {
+        _rollOver();
+        _adhkarCounts[s]![i] = v;
+      });
   int adhkarDone(AdhkarSession s) {
     final list = adhkarFor(s);
     var done = 0;
@@ -330,7 +490,7 @@ class AppState extends ChangeNotifier {
     return done;
   }
 
-  void resetAdhkar(AdhkarSession s) => _set(() => _adhkarCounts[s]!.fillRange(0, _adhkarCounts[s]!.length, 0));
+  void resetAdhkar(AdhkarSession s) => _setting(() => _adhkarCounts[s]!.fillRange(0, _adhkarCounts[s]!.length, 0));
 
   /// First unfinished dhikr, so reopening resumes where you stopped.
   int resumeIndex(AdhkarSession s) {
@@ -357,7 +517,7 @@ class AppState extends ChangeNotifier {
 
   int get todayWeekIndex => (now.weekday + 1) % 7; // Mon=1 → 2, Sat=6 → 0
 
-  void setTasbeehDhikr(int i) => _set(() {
+  void setTasbeehDhikr(int i) => _setting(() {
         _closeSession();
         tasbeehDhikr = i;
         tasbeehCount = 0;
@@ -368,27 +528,36 @@ class AppState extends ChangeNotifier {
         if (custom) customTarget = t;
       });
 
-  void tasbeehTap() => _set(() {
+  void tasbeehTap() => _setting(() {
+        _rollOver();
         tasbeehCount++;
         tasbeehTodayTotal++;
         weekCounts[todayWeekIndex]++;
       });
 
-  void tasbeehUndo() => _set(() {
+  void tasbeehUndo() => _setting(() {
         if (tasbeehCount == 0) return;
+        _rollOver();
         tasbeehCount--;
-        tasbeehTodayTotal--;
-        weekCounts[todayWeekIndex]--;
+        // Today's totals may already have started over at midnight.
+        if (tasbeehTodayTotal > 0) tasbeehTodayTotal--;
+        if (weekCounts[todayWeekIndex] > 0) weekCounts[todayWeekIndex]--;
       });
 
-  void tasbeehReset() => _set(() {
+  void tasbeehReset() => _setting(() {
         _closeSession();
         tasbeehCount = 0;
       });
 
   void setTasbeehSound(bool v) => _setting(() => tasbeehSoundOn = v);
   void setStrongHaptic(bool v) => _setting(() => strongHapticAtTarget = v);
-  void clearHistory() => _set(sessions.clear);
+  void clearHistory() => _setting(() {
+        sessions.clear();
+        weekCounts.fillRange(0, 7, 0);
+      });
+
+  /// Saved sessions are capped; history only shows the last few days.
+  static const _maxSessions = 200;
 
   void _closeSession() {
     if (tasbeehCount == 0) return;
@@ -396,10 +565,11 @@ class AppState extends ChangeNotifier {
       0,
       TasbeehSession(dhikr: tasbeehAdhkar[tasbeehDhikr].text, count: tasbeehCount, target: tasbeehTarget, at: now),
     );
+    if (sessions.length > _maxSessions) sessions.removeRange(_maxSessions, sessions.length);
   }
 
   /// Starts a new round after reaching the target, logging the finished one.
-  void tasbeehNewRound({int? continueTo}) => _set(() {
+  void tasbeehNewRound({int? continueTo}) => _setting(() {
         _closeSession();
         if (continueTo != null) {
           tasbeehTarget = continueTo;

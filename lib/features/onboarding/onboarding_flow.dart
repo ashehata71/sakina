@@ -243,7 +243,7 @@ class _Permissions extends StatelessWidget {
     final app = AppScope.of(context);
     return _OnboardingScaffold(
       title: s.permTitle,
-      body: app.overlaySupported ? s.permBody : s.permBodyOne,
+      body: app.overlaySupported ? s.permBodyThree : s.permBodyTwo,
       onBack: onBack,
       footer: Padding(
         padding: const EdgeInsets.fromLTRB(24, 8, 24, 28),
@@ -269,6 +269,23 @@ class _Permissions extends StatelessWidget {
             fontSize: 15,
             expand: true,
             onPressed: app.notificationsGranted ? null : app.requestNotifications,
+          ),
+        ),
+        const SizedBox(height: 12),
+        _PermissionCard(
+          icon: SIcon.pin,
+          tileBg: c.pric,
+          tileFg: c.onPric,
+          title: s.location,
+          granted: app.locationGranted,
+          body: s.locationBody,
+          action: SakinaButton(
+            label: s.allowLocation,
+            kind: ButtonKind.tonal,
+            height: 44,
+            fontSize: 15,
+            expand: true,
+            onPressed: app.locationGranted ? null : app.requestLocation,
           ),
         ),
         if (app.overlaySupported) ...[

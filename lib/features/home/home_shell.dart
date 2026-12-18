@@ -26,8 +26,12 @@ class _HomeShellState extends State<HomeShell> {
   @override
   void initState() {
     super.initState();
-    // Keep clocks, countdowns and the auto theme fresh.
-    _tick = Timer.periodic(const Duration(seconds: 30), (_) => setState(() {}));
+    // Keep clocks, countdowns and the auto theme fresh, and start a new
+    // day's counters at midnight / Fajr.
+    _tick = Timer.periodic(const Duration(seconds: 30), (_) {
+      AppScope.read(context).checkNewDay();
+      setState(() {});
+    });
   }
 
   @override

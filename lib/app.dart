@@ -33,10 +33,13 @@ class _SakinaAppState extends State<SakinaApp> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState lifecycle) {
     switch (lifecycle) {
-      // Picks up permission changes made in system settings and tops up the
-      // reminder window.
+      // Picks up permission changes made in system settings, tops up the
+      // reminder window, follows the user's location and starts a new day.
       case AppLifecycleState.resumed:
-        widget.state.syncReminders();
+        widget.state
+          ..checkNewDay()
+          ..syncReminders()
+          ..refreshLocation();
       case AppLifecycleState.paused:
         widget.state.flush();
       default:

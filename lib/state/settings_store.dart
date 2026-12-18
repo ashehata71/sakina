@@ -1,6 +1,6 @@
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// Saves user settings on the device. Counters and history are not stored.
+/// Saves user settings, adhkar and tasbeeh progress on the device.
 class SettingsStore {
   SettingsStore(this._prefs);
 

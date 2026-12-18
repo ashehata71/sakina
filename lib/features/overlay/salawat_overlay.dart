@@ -14,9 +14,8 @@ import 'salawat_card.dart';
 
 /// Shows the salawat reminder over the current screen.
 ///
-/// This is the in-app host of the floating reminder. A system-wide overlay
-/// (Android "display over other apps") can host [SalawatOverlayView] in its
-/// own Flutter entry point with the same behaviour.
+/// This is the in-app host of the floating reminder. On Android the same
+/// [SalawatOverlayView] is also shown over other apps (see `system_overlay_app.dart`).
 abstract final class SalawatOverlay {
   static OverlayEntry? _entry;
 
@@ -42,9 +41,14 @@ abstract final class SalawatOverlay {
 enum _Phase { entering, bubble, card, waiting, leaving }
 
 class SalawatOverlayView extends StatefulWidget {
-  const SalawatOverlayView({super.key, required this.style, required this.onDone});
+  const SalawatOverlayView({super.key, required this.style, required this.onDone, this.onHitRegion});
   final OverlayStyle style;
   final VoidCallback onDone;
+
+  /// Called with the part of the screen that needs touches whenever it
+  /// changes, or null for the whole screen. A system overlay window shrinks
+  /// to it so the app underneath stays usable.
+  final ValueChanged<Rect?>? onHitRegion;
 
   @override
   State<SalawatOverlayView> createState() => _SalawatOverlayViewState();
@@ -74,6 +78,9 @@ class _SalawatOverlayViewState extends State<SalawatOverlayView> with TickerProv
   bool _overTarget = false;
   Timer? _waitTimer;
   bool _initialised = false;
+  final _bodyKey = GlobalKey();
+  Rect? _hit;
+  bool _hitSent = false;
 
   AppState get _app => AppScope.read(context);
   bool get _reduced => Motion.reducedOf(context);
@@ -88,11 +95,16 @@ class _SalawatOverlayViewState extends State<SalawatOverlayView> with TickerProv
     _snapX.value = size.width - _bubble - _edge;
     _textIn.duration = GlowInText.durationFor(S.of(context).salawatText);
     _remaining.addStatusListener((s) {
-      if (s == AnimationStatus.dismissed && _phase == _Phase.card && !_dragging) _onTimeout();
+      // animateTo(0) ends as `completed`, not `dismissed`, so check the value.
+      if (!s.isAnimating && _remaining.value <= 0 && _phase == _Phase.card && !_dragging) _onTimeout();
     });
     _exit.addStatusListener((s) {
       if (s == AnimationStatus.completed) widget.onDone();
     });
+    if (widget.onHitRegion != null) {
+      _morph.addStatusListener((_) => _syncHitRegion());
+      _snapX.addStatusListener((_) => _syncHitRegion());
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) => _measure());
     _runEnter();
   }
@@ -240,6 +252,36 @@ class _SalawatOverlayViewState extends State<SalawatOverlayView> with TickerProv
     }
   }
 
+  // ---- hit region ----------------------------------------------------------------------
+
+  /// The part of the screen the reminder needs touches for, or null for all of it.
+  Rect? _hitRegion() {
+    final size = MediaQuery.sizeOf(context);
+    final Rect region;
+    if (widget.style == OverlayStyle.bubble) {
+      // Only the resting bubble is small; dragging, snapping and the card use the whole screen.
+      final resting = _phase == _Phase.waiting || (_phase == _Phase.leaving && _morph.isDismissed);
+      if (!resting || _dragging || !_morph.isDismissed || _snapX.isAnimating) return null;
+      region = Rect.fromLTWH(_snapX.value, _bubbleY, _bubble, _bubble).inflate(24);
+    } else {
+      // The laid-out box, before the enter transform; the margin covers that and the shadow.
+      final box = _bodyKey.currentContext?.findRenderObject() as RenderBox?;
+      if (box == null || !box.hasSize) return null;
+      region = (box.localToGlobal(Offset.zero) & box.size).inflate(48);
+    }
+    return region.intersect(Offset.zero & size);
+  }
+
+  void _syncHitRegion() {
+    final report = widget.onHitRegion;
+    if (report == null || !mounted) return;
+    final region = _hitRegion();
+    if (_hitSent && region == _hit) return;
+    _hitSent = true;
+    _hit = region;
+    report(region);
+  }
+
   // ---- build -------------------------------------------------------------------------
 
   @override
@@ -261,6 +303,8 @@ class _SalawatOverlayViewState extends State<SalawatOverlayView> with TickerProv
           onSnooze: () => _leave(snooze: true),
           onCount: _count,
         );
+
+    if (widget.onHitRegion != null) WidgetsBinding.instance.addPostFrameCallback((_) => _syncHitRegion());
 
     final body = switch (widget.style) {
       OverlayStyle.bubble => _buildBubbleStyle(size, pad, cardW, card),
@@ -423,32 +467,35 @@ class _SalawatOverlayViewState extends State<SalawatOverlayView> with TickerProv
           left: 14,
           right: 14,
           bottom: pad.bottom + 14,
-          child: _entering(
-            const Offset(0, 1),
-            GestureDetector(
-              onVerticalDragStart: (_) {
-                _pauseCountdown();
-                _dragging = true;
-              },
-              onVerticalDragEnd: (d) {
-                _dragging = false;
-                if ((d.primaryVelocity ?? 0) > 300) {
-                  _leave(snooze: true);
-                } else {
-                  _startCountdown();
-                }
-              },
-              child: Container(
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(28),
-                  gradient: overlayCardGradient,
-                  boxShadow: [
-                    const BoxShadow(color: Color(0x6B000000), blurRadius: 40, offset: Offset(0, 18)),
-                    BoxShadow(color: Brand.goldLeafLight.withValues(alpha: .4), spreadRadius: 1.5),
-                  ],
+          child: KeyedSubtree(
+            key: _bodyKey,
+            child: _entering(
+              const Offset(0, 1),
+              GestureDetector(
+                onVerticalDragStart: (_) {
+                  _pauseCountdown();
+                  _dragging = true;
+                },
+                onVerticalDragEnd: (d) {
+                  _dragging = false;
+                  if ((d.primaryVelocity ?? 0) > 300) {
+                    _leave(snooze: true);
+                  } else {
+                    _startCountdown();
+                  }
+                },
+                child: Container(
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(28),
+                    gradient: overlayCardGradient,
+                    boxShadow: [
+                      const BoxShadow(color: Color(0x6B000000), blurRadius: 40, offset: Offset(0, 18)),
+                      BoxShadow(color: Brand.goldLeafLight.withValues(alpha: .4), spreadRadius: 1.5),
+                    ],
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: card(handle: true),
                 ),
-                clipBehavior: Clip.antiAlias,
-                child: card(handle: true),
               ),
             ),
           ),
@@ -464,69 +511,72 @@ class _SalawatOverlayViewState extends State<SalawatOverlayView> with TickerProv
           left: 12,
           right: 12,
           top: pad.top + 8,
-          child: _entering(
-            const Offset(0, -1),
-            Semantics(
-              container: true,
-              label: s.prayOnProphet,
-              child: Container(
-                height: 68,
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(34),
-                  gradient: overlayCardGradient,
-                  boxShadow: [
-                    const BoxShadow(color: Color(0x6B000000), blurRadius: 30, offset: Offset(0, 12)),
-                    BoxShadow(color: Brand.goldLeafLight.withValues(alpha: .4), spreadRadius: 1.5),
-                  ],
-                ),
-                clipBehavior: Clip.antiAlias,
-                child: Stack(
-                  children: [
-                    Padding(
-                      padding: const EdgeInsetsDirectional.fromSTEB(10, 0, 10, 0),
-                      child: Row(
-                        children: [
-                          GestureDetector(
-                            onTap: () => _leave(),
-                            child: Container(
-                              width: 44,
-                              height: 44,
-                              decoration: BoxDecoration(shape: BoxShape.circle, color: Colors.white.withValues(alpha: .12)),
-                              child: const Center(child: StarMark(size: 24)),
+          child: KeyedSubtree(
+            key: _bodyKey,
+            child: _entering(
+              const Offset(0, -1),
+              Semantics(
+                container: true,
+                label: s.prayOnProphet,
+                child: Container(
+                  height: 68,
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(34),
+                    gradient: overlayCardGradient,
+                    boxShadow: [
+                      const BoxShadow(color: Color(0x6B000000), blurRadius: 30, offset: Offset(0, 12)),
+                      BoxShadow(color: Brand.goldLeafLight.withValues(alpha: .4), spreadRadius: 1.5),
+                    ],
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: Stack(
+                    children: [
+                      Padding(
+                        padding: const EdgeInsetsDirectional.fromSTEB(10, 0, 10, 0),
+                        child: Row(
+                          children: [
+                            GestureDetector(
+                              onTap: () => _leave(),
+                              child: Container(
+                                width: 44,
+                                height: 44,
+                                decoration: BoxDecoration(shape: BoxShape.circle, color: Colors.white.withValues(alpha: .12)),
+                                child: const Center(child: StarMark(size: 24)),
+                              ),
                             ),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: GlowInText(text: s.salawatText, progress: _textIn, fontSize: 21, maxLines: 1),
-                          ),
-                          const SizedBox(width: 8),
-                          Semantics(
-                            button: true,
-                            label: s.iSentSalawat,
-                            child: GestureDetector(
-                              onTap: _count,
-                              child: AnimatedBuilder(
-                                animation: _pop,
-                                builder: (_, child) => Transform.scale(scale: _pop.value, child: child),
-                                child: Container(
-                                  width: 48,
-                                  height: 48,
-                                  decoration: const BoxDecoration(shape: BoxShape.circle, gradient: Brand.goldLeafBright),
-                                  child: Center(
-                                    child: Text(
-                                      s.n(app.salawatToday),
-                                      style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: Brand.onGoldLeaf),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: GlowInText(text: s.salawatText, progress: _textIn, fontSize: 21, maxLines: 1),
+                            ),
+                            const SizedBox(width: 8),
+                            Semantics(
+                              button: true,
+                              label: s.iSentSalawat,
+                              child: GestureDetector(
+                                onTap: _count,
+                                child: AnimatedBuilder(
+                                  animation: _pop,
+                                  builder: (_, child) => Transform.scale(scale: _pop.value, child: child),
+                                  child: Container(
+                                    width: 48,
+                                    height: 48,
+                                    decoration: const BoxDecoration(shape: BoxShape.circle, gradient: Brand.goldLeafBright),
+                                    child: Center(
+                                      child: Text(
+                                        s.n(app.salawatToday),
+                                        style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: Brand.onGoldLeaf),
+                                      ),
                                     ),
                                   ),
                                 ),
                               ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
-                    ),
-                    Positioned(left: 0, right: 0, bottom: 0, child: CountdownHairline(remaining: _remaining)),
-                  ],
+                      Positioned(left: 0, right: 0, bottom: 0, child: CountdownHairline(remaining: _remaining)),
+                    ],
+                  ),
                 ),
               ),
             ),

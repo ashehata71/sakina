@@ -371,31 +371,34 @@ class _Enabled extends StatelessWidget {
             ],
           ),
         ),
-        const SizedBox(height: 12),
-        Container(
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(color: c.pric, borderRadius: BorderRadius.circular(22)),
-          child: Row(
-            children: [
-              Expanded(
-                child: Text.rich(
-                  TextSpan(children: [
-                    TextSpan(text: app.overlayGranted ? s.overlayOnNote : s.overlayOffNote, style: const TextStyle(fontWeight: FontWeight.w600)),
-                    TextSpan(text: app.overlayGranted ? s.overlayOnNoteBody : s.overlayOffNoteBody),
-                  ]),
-                  style: TextStyle(fontSize: 14, height: 22 / 14, color: c.onPric),
+        if (app.overlaySupported) ...[
+          const SizedBox(height: 12),
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(color: c.pric, borderRadius: BorderRadius.circular(22)),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text.rich(
+                    TextSpan(children: [
+                      TextSpan(text: app.overlayGranted ? s.overlayOnNote : s.overlayOffNote, style: const TextStyle(fontWeight: FontWeight.w600)),
+                      TextSpan(text: app.overlayGranted ? s.overlayOnNoteBody : s.overlayOffNoteBody),
+                    ]),
+                    style: TextStyle(fontSize: 14, height: 22 / 14, color: c.onPric),
+                  ),
                 ),
-              ),
-              SakinaButton(
-                label: s.manage,
-                kind: ButtonKind.text,
-                height: 40,
-                fontSize: 14,
-                onPressed: () => app.requestOverlay(granted: !app.overlayGranted),
-              ),
-            ],
+                SakinaButton(
+                  label: s.manage,
+                  kind: ButtonKind.text,
+                  height: 40,
+                  fontSize: 14,
+                  // Android has no API to revoke it, so this opens the same settings page either way.
+                  onPressed: app.requestOverlay,
+                ),
+              ],
+            ),
           ),
-        ),
+        ],
       ],
     );
   }

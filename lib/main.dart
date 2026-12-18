@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'app.dart';
+import 'features/overlay/system_overlay_app.dart';
 import 'services/reminder_scheduler.dart';
 import 'state/app_state.dart';
 import 'state/settings_store.dart';
@@ -15,4 +16,14 @@ Future<void> main() async {
   runApp(SakinaApp(state: state));
   // Not awaited: the first frame shouldn't wait on scheduling.
   state.syncReminders();
+}
+
+/// Entry point of the Android "display over other apps" reminder, run in its
+/// own engine by `SalawatOverlayWindow.kt`. It reads the saved settings but
+/// never schedules or writes anything.
+@pragma('vm:entry-point')
+Future<void> salawatOverlayMain() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  final state = AppState(store: await SettingsStore.open())..load();
+  runApp(SystemOverlayApp(state: state));
 }

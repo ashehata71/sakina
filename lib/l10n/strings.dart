@@ -135,6 +135,7 @@ class S {
   String get welcomeTaglineEn => 'A calm remembrance for your day';
   String get otherLanguage => ar ? 'English' : 'العربية';
   String get permTitle => _t('ليصلك التذكير في وقته', 'So reminders arrive on time');
+  String get permBodyOne => _t('نحتاج إذنًا واحدًا فقط. يمكنك تغييره في أي وقت من الإعدادات.', 'Just one permission. You can change it any time in Settings.');
   String get permBody => _t('نحتاج إذنين فقط. يمكنك تغييرهما في أي وقت من الإعدادات.', 'Just two permissions. You can change them any time in Settings.');
   String get notifications => _t('الإشعارات', 'Notifications');
   String get notificationsBody => _t('تُذكّرك بالصلاة على النبي ﷺ وبأذكار الصباح والمساء، حتى والتطبيق مغلق.', 'Reminds you of salawat and the morning and evening adhkar, even when the app is closed.');

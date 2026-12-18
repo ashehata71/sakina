@@ -31,6 +31,7 @@ enum SIcon {
   pencil('<path d="M4 20l4-1 11-11-3-3L5 16l-1 4zM14 7l3 3"/>'),
   lock('<rect x="5" y="11" width="14" height="9.5" rx="2.4"/><path d="M8 11V8a4 4 0 018 0v3"/>'),
   info('<circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.8v.2"/>'),
+  pin('<path d="M12 21s-6.5-5.7-6.5-11a6.5 6.5 0 0113 0c0 5.3-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.4"/>'),
   shield('<path d="M12 3l7.5 3v5.5c0 4.4-3 8-7.5 9.5-4.5-1.5-7.5-5.1-7.5-9.5V6L12 3z"/><path d="M8.8 12l2.4 2.4 4-4.4"/>'),
   play('<path d="M8 5.5v13l11-6.5-11-6.5z"/>'),
   grip('<circle cx="9" cy="7" r="1.1"/><circle cx="15" cy="7" r="1.1"/><circle cx="9" cy="12" r="1.1"/><circle cx="15" cy="12" r="1.1"/><circle cx="9" cy="17" r="1.1"/><circle cx="15" cy="17" r="1.1"/>'),

@@ -32,10 +32,7 @@ class TasbeehHistoryScreen extends StatelessWidget {
                     tooltip: s.more,
                     color: c.surf,
                     icon: SakinaIcon(SIcon.dots, color: c.on),
-                    onSelected: (_) {
-                      app.clearHistory();
-                      app.weekCounts.fillRange(0, 7, 0);
-                    },
+                    onSelected: (_) => app.clearHistory(),
                     itemBuilder: (_) => [PopupMenuItem(value: 0, child: Text(s.clearHistory))],
                   ),
               ],

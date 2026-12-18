@@ -135,8 +135,11 @@ class S {
   String get welcomeTaglineEn => 'A calm remembrance for your day';
   String get otherLanguage => ar ? 'English' : 'العربية';
   String get permTitle => _t('ليصلك التذكير في وقته', 'So reminders arrive on time');
-  String get permBodyOne => _t('نحتاج إذنًا واحدًا فقط. يمكنك تغييره في أي وقت من الإعدادات.', 'Just one permission. You can change it any time in Settings.');
-  String get permBody => _t('نحتاج إذنين فقط. يمكنك تغييرهما في أي وقت من الإعدادات.', 'Just two permissions. You can change them any time in Settings.');
+  String get permBodyTwo => _t('نحتاج إذنين فقط. يمكنك تغييرهما في أي وقت من الإعدادات.', 'Just two permissions. You can change them any time in Settings.');
+  String get permBodyThree => _t('نحتاج ثلاثة أذونات فقط. يمكنك تغييرها في أي وقت من الإعدادات.', 'Just three permissions. You can change them any time in Settings.');
+  String get location => _t('الموقع', 'Location');
+  String get locationBody => _t('لحساب وقتَي الفجر والعصر في مدينتك، فتأتي أذكار الصباح والمساء في وقتها. يبقى الموقع على جهازك.', 'To work out Fajr and Asr where you are, so morning and evening adhkar arrive on time. Your location stays on your device.');
+  String get allowLocation => _t('السماح بالموقع', 'Allow location');
   String get notifications => _t('الإشعارات', 'Notifications');
   String get notificationsBody => _t('تُذكّرك بالصلاة على النبي ﷺ وبأذكار الصباح والمساء، حتى والتطبيق مغلق.', 'Reminds you of salawat and the morning and evening adhkar, even when the app is closed.');
   String get allowNotifications => _t('السماح بالإشعارات', 'Allow notifications');
@@ -338,6 +341,11 @@ class S {
   List<String> get sizeSteps => ar ? const ['صغير', 'متوسط', 'كبير', 'كبير جدًا'] : const ['Small', 'Medium', 'Large', 'Extra'];
   String get showTranslation => _t('إظهار الترجمة الإنجليزية', 'Show English translation');
   String get belowEachDhikr => _t('أسفل كل ذكر', 'Below each dhikr');
+  String get prayerTimes => _t('مواقيت الصلاة', 'Prayer times');
+  String fajrAndAsr(int fajr, int asr) => ar ? 'الفجر ${time(fajr)} · العصر ${time(asr)}' : 'Fajr ${time(fajr)} · Asr ${time(asr)}';
+  String get approximateTimes => _t('أوقات تقريبية. اسمح بالموقع لحسابها في مدينتك.', 'Approximate times. Allow location to work them out for your city.');
+  String get useMyLocation => _t('استخدم موقعي', 'Use my location');
+  String get updateLocation => _t('تحديث', 'Update');
   String get about => _t('عن سكينة', 'About Sakina');
   String get version => _t('الإصدار ١.٠', 'Version 1.0');
 }

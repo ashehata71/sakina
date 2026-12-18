@@ -243,7 +243,7 @@ class _Permissions extends StatelessWidget {
     final app = AppScope.of(context);
     return _OnboardingScaffold(
       title: s.permTitle,
-      body: s.permBody,
+      body: app.overlaySupported ? s.permBody : s.permBodyOne,
       onBack: onBack,
       footer: Padding(
         padding: const EdgeInsets.fromLTRB(24, 8, 24, 28),
@@ -271,44 +271,44 @@ class _Permissions extends StatelessWidget {
             onPressed: app.notificationsGranted ? null : app.requestNotifications,
           ),
         ),
-        const SizedBox(height: 12),
-        _PermissionCard(
-          icon: SIcon.layers,
-          tileBg: c.goldc,
-          tileFg: c.onGoldc,
-          title: s.displayOver,
-          granted: app.overlayGranted,
-          body: s.displayOverBody,
-          extra: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const _OverlayIllustration(),
-              const SizedBox(height: 10),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  SakinaIcon(SIcon.info, size: 16, color: c.onv, strokeWidth: 1.9),
-                  const SizedBox(width: 8),
-                  Expanded(child: Text(s.displayOverHint, style: TextStyle(fontSize: 12, height: 18 / 12, color: c.onv))),
-                ],
-              ),
-              const SizedBox(height: 10),
-            ],
+        if (app.overlaySupported) ...[
+          const SizedBox(height: 12),
+          _PermissionCard(
+            icon: SIcon.layers,
+            tileBg: c.goldc,
+            tileFg: c.onGoldc,
+            title: s.displayOver,
+            granted: app.overlayGranted,
+            body: s.displayOverBody,
+            extra: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const _OverlayIllustration(),
+                const SizedBox(height: 10),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SakinaIcon(SIcon.info, size: 16, color: c.onv, strokeWidth: 1.9),
+                    const SizedBox(width: 8),
+                    Expanded(child: Text(s.displayOverHint, style: TextStyle(fontSize: 12, height: 18 / 12, color: c.onv))),
+                  ],
+                ),
+                const SizedBox(height: 10),
+              ],
+            ),
+            action: SakinaButton(
+              label: s.openSystemSettings,
+              kind: ButtonKind.tonal,
+              height: 44,
+              fontSize: 15,
+              expand: true,
+              onPressed: () async {
+                await app.requestOverlay();
+                onNext();
+              },
+            ),
           ),
-          action: SakinaButton(
-            label: s.openSystemSettings,
-            kind: ButtonKind.tonal,
-            height: 44,
-            fontSize: 15,
-            expand: true,
-            onPressed: () {
-              // Simulated: a real build opens ACTION_MANAGE_OVERLAY_PERMISSION
-              // and reads the result on resume.
-              app.requestOverlay(granted: false);
-              onNext();
-            },
-          ),
-        ),
+        ],
       ],
     );
   }
@@ -499,21 +499,23 @@ class _PermissionResult extends StatelessWidget {
           )
         else
           _NotGrantedCard(title: s.notifications, icon: SIcon.bell, onRetry: app.requestNotifications),
-        const SizedBox(height: 12),
-        if (app.overlayGranted)
-          SectionCard(
-            padding: const EdgeInsets.all(18),
-            child: Row(
-              children: [
-                IconTile(icon: SIcon.check, background: c.pri, foreground: c.onPri, strokeWidth: 2.4),
-                const SizedBox(width: 12),
-                Expanded(child: Text(s.displayOver, style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600, color: c.on))),
-                StatusPill(label: s.on, background: c.pric, foreground: c.onPric),
-              ],
-            ),
-          )
-        else
-          _OverlayFallbackCard(onRetry: () => app.requestOverlay(granted: true)),
+        if (app.overlaySupported) ...[
+          const SizedBox(height: 12),
+          if (app.overlayGranted)
+            SectionCard(
+              padding: const EdgeInsets.all(18),
+              child: Row(
+                children: [
+                  IconTile(icon: SIcon.check, background: c.pri, foreground: c.onPri, strokeWidth: 2.4),
+                  const SizedBox(width: 12),
+                  Expanded(child: Text(s.displayOver, style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600, color: c.on))),
+                  StatusPill(label: s.on, background: c.pric, foreground: c.onPric),
+                ],
+              ),
+            )
+          else
+            _OverlayFallbackCard(onRetry: app.requestOverlay),
+        ],
       ],
     );
   }

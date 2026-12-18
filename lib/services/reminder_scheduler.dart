@@ -4,6 +4,8 @@ import 'package:flutter_timezone/flutter_timezone.dart';
 import 'package:timezone/data/latest_all.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
 
+import 'system_overlay.dart';
+
 /// One weekly reminder time. [weekday] uses [DateTime.monday]..[DateTime.sunday].
 @immutable
 class ReminderSlot {
@@ -74,7 +76,8 @@ class ReminderCopy {
   final String channelName;
 }
 
-/// Schedules salawat reminders as local notifications.
+/// Schedules salawat reminders as local notifications, or on Android with
+/// "display over other apps" granted, as the floating [SystemOverlay].
 ///
 /// When the whole week fits under the platform's pending-notification cap,
 /// each slot repeats weekly on its own and needs no app launches. Otherwise
@@ -83,9 +86,11 @@ class ReminderCopy {
 /// pending notifications, so a dense schedule (say every 5 minutes all day)
 /// keeps going for about a day after the app was last opened.
 class ReminderScheduler {
-  ReminderScheduler([FlutterLocalNotificationsPlugin? plugin]) : _plugin = plugin ?? FlutterLocalNotificationsPlugin();
+  ReminderScheduler([FlutterLocalNotificationsPlugin? plugin, this.overlay = const SystemOverlay()])
+      : _plugin = plugin ?? FlutterLocalNotificationsPlugin();
 
   final FlutterLocalNotificationsPlugin _plugin;
+  final SystemOverlay overlay;
 
   static bool get _isIOS => defaultTargetPlatform == TargetPlatform.iOS;
   static int get cap => _isIOS ? 60 : 400;
@@ -131,9 +136,11 @@ class ReminderScheduler {
     return await android?.areNotificationsEnabled() ?? false;
   }
 
-  /// Replaces every pending reminder with the given schedule.
+  /// Replaces every pending reminder with the given schedule. [useOverlay]
+  /// shows them as the floating overlay instead of notifications.
   Future<void> reschedule({
     required bool enabled,
+    required bool useOverlay,
     required int interval,
     required int start,
     required int end,
@@ -143,15 +150,22 @@ class ReminderScheduler {
     required ReminderCopy copy,
   }) async {
     await _plugin.cancelAll();
+    if (SystemOverlay.supported) await overlay.cancel();
     if (!enabled) return;
     final slots = reminderSlots(interval: interval, start: start, end: end, days: days);
     if (slots.isEmpty) return;
 
     // A channel's sound and vibration are fixed once created, so each
     // combination gets its own channel.
+    final channelId = 'salawat_${sound ? 'sound' : 'silent'}_${vibration ? 'vibrate' : 'still'}';
+    if (useOverlay && SystemOverlay.supported) {
+      await overlay.schedule(slots: slots, copy: copy, channelId: channelId, sound: sound, vibration: vibration);
+      return;
+    }
+
     final details = NotificationDetails(
       android: AndroidNotificationDetails(
-        'salawat_${sound ? 'sound' : 'silent'}_${vibration ? 'vibrate' : 'still'}',
+        channelId,
         copy.channelName,
         importance: Importance.high,
         priority: Priority.high,

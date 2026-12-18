@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import '../features/adhkar/adhkar_data.dart';
 import '../l10n/strings.dart';
 import '../services/reminder_scheduler.dart';
+import '../services/system_overlay.dart';
 import 'settings_store.dart';
 
 enum ThemePref { light, dark, auto }
@@ -178,12 +179,20 @@ class AppState extends ChangeNotifier {
     return granted;
   }
 
-  /// Simulated system round trip. A real build opens the Android settings page
-  /// and reads the result back.
-  void requestOverlay({required bool granted}) => _setting(() {
-        overlayAsked = true;
-        overlayGranted = granted;
-      });
+  /// "Display over other apps" exists on Android only; iOS reminders are
+  /// always notifications.
+  bool get overlaySupported => SystemOverlay.supported;
+
+  /// Opens the Android settings page and reschedules with the answer once the
+  /// user is back. Without a scheduler (tests) permission is treated as granted.
+  Future<bool> requestOverlay() async {
+    final granted = await scheduler?.overlay.requestPermission() ?? true;
+    _setting(() {
+      overlayAsked = true;
+      overlayGranted = granted;
+    }, reminders: true);
+    return granted;
+  }
 
   bool hapticsOn = true;
   void setHaptics(bool v) => _setting(() => hapticsOn = v);
@@ -215,13 +224,13 @@ class AppState extends ChangeNotifier {
   int salawatToday = 0;
 
   /// Turning reminders on asks for notification permission first if needed,
-  /// and turns them back off if it is refused.
+  /// and turns them back off if it is refused and there is no overlay either.
   Future<void> setSalawatEnabled(bool v) async {
     _setting(() {
       salawatEnabled = v;
       salawatConfigured = true;
     }, reminders: true);
-    if (v && !notificationsGranted && !await requestNotifications()) {
+    if (v && !notificationsGranted && !await requestNotifications() && !overlayGranted) {
       _setting(() => salawatEnabled = false, reminders: true);
     }
   }
@@ -268,17 +277,22 @@ class AppState extends ChangeNotifier {
     return d > 0 ? d : d + 24 * 60;
   }
 
-  /// Re-reads the system permission and replaces the scheduled reminders.
+  /// Re-reads the system permissions and replaces the scheduled reminders.
   /// Runs on launch and resume too, which refills the rolling window and
-  /// notices permission turned off in system settings.
+  /// notices permissions changed in system settings.
   Future<void> syncReminders() => _syncing = _syncing.then((_) async {
         final sch = scheduler;
         if (sch == null) return;
         final granted = await sch.hasPermission();
         if (granted != notificationsGranted) _setting(() => notificationsGranted = granted);
+        if (overlaySupported) {
+          final overlay = await sch.overlay.hasPermission();
+          if (overlay != overlayGranted) _setting(() => overlayGranted = overlay);
+        }
         final s = S(isArabic);
         await sch.reschedule(
-          enabled: salawatEnabled && granted,
+          enabled: salawatEnabled && (granted || overlayGranted),
+          useOverlay: overlayGranted,
           interval: intervalMinutes,
           start: activeStart,
           end: activeEnd,

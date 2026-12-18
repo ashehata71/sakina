@@ -158,7 +158,7 @@ class _NextReminderHero extends StatelessWidget {
                   Row(
                     children: [
                       Text(
-                        next == null ? s.paused : s.inDuration(app.minutesUntil(next)),
+                        next == null ? s.paused : s.inDuration(app.minutesToNextReminder!),
                         style: const TextStyle(fontSize: 15, height: 22 / 15, color: Colors.white),
                       ),
                       Container(

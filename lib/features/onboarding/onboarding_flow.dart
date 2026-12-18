@@ -268,7 +268,7 @@ class _Permissions extends StatelessWidget {
             height: 44,
             fontSize: 15,
             expand: true,
-            onPressed: app.notificationsGranted ? null : app.grantNotifications,
+            onPressed: app.notificationsGranted ? null : app.requestNotifications,
           ),
         ),
         const SizedBox(height: 12),
@@ -498,7 +498,7 @@ class _PermissionResult extends StatelessWidget {
             ),
           )
         else
-          _NotGrantedCard(title: s.notifications, icon: SIcon.bell, onRetry: app.grantNotifications),
+          _NotGrantedCard(title: s.notifications, icon: SIcon.bell, onRetry: app.requestNotifications),
         const SizedBox(height: 12),
         if (app.overlayGranted)
           SectionCard(
